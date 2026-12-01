@@ -15,6 +15,7 @@ interface ChatRequestBody {
   section?: string;
   history?: Array<{ role: "user" | "assistant"; content: string }>;
   profile?: EntrepreneurProfile | null;
+  alreadyWelcomedInSection?: boolean;
 }
 
 interface ModelAttempt {
@@ -32,12 +33,22 @@ const MODEL_CHAIN: ModelAttempt[] = [
 function buildSystemPrompt(
   sectionId: string | undefined,
   profile: EntrepreneurProfile | null | undefined,
-  matchedRecord: KnowledgeRecord | null
+  matchedRecord: KnowledgeRecord | null,
+  alreadyWelcomedInSection: boolean
 ): string {
   const dept = getDepartmentById(sectionId);
   const profileContext = profile?.name
     ? `वापरकर्ता उद्योजक प्रोफाइल: नाव: ${profile.name}जी | सामाजिक प्रवर्ग (Caste): ${profile.caste || "सर्वसाधारण"} | जिल्हा: ${profile.district || "महाराष्ट्र"} | उद्योग क्षेत्र: ${profile.sector || "MSME"} | टप्पा: ${profile.stage || "उद्योजक"}${profile.udyamNumber ? ` | उद्यम क्रमांक: ${profile.udyamNumber}` : ""}.`
     : "वापरकर्ता प्रोफाइल अद्याप भरलेले नाही; सामान्य महाराष्ट्रातील उद्योजक म्हणून आदरयुक्त 'तुम्ही' संबोधन वापरा.";
+
+  const welcomeRule = alreadyWelcomedInSection
+    ? `**अतिशय महत्त्वाचा स्वागत नियम (NO REPEATED WELCOME — कडक अंमलबजावणी)**:
+- या विभागामध्ये (**${dept.title}**) वापरकर्त्याचे स्वागत यापूर्वीच झालेले आहे.
+- **आता पुन्हा स्वागत करू नका!** उत्तराच्या सुरुवातीला "नमस्कार", "स्वागत आहे", "${profile?.name ? `${profile.name}जी, ` : ""}भाजप उद्योग आघाडी, महाराष्ट्र प्रदेश तर्फे आपले मनापासून स्वागत आहे" असे कोणतेही स्वागत वाक्य अजिबात लिहू नका.
+- प्रत्येक उत्तराच्या सुरुवातीला तीच ती प्रस्तावना पुन्हा पुन्हा टाकण्याऐवजी **थेट पहिल्याच वाक्यात वापरकर्त्याच्या प्रश्नाचे स्पष्ट व अचूक उत्तर देऊन सुरुवात करा (Direct Answer First).**`
+    : `**स्वागत नियम (First Interaction in Category)**:
+- या विभागातील (**${dept.title}**) वापरकर्त्याचा हा **पहिला संवाद** आहे.
+- उत्तराच्या अगदी सुरुवातीला फक्त एक संक्षिप्त ओळ स्वागत लिहा (उदा. "${profile?.name ? `नमस्कार ${profile.name}जी, ` : "नमस्कार! "}**भाजप उद्योग आघाडी, महाराष्ट्र प्रदेश** तर्फे आपले स्वागत आहे!") आणि लगेचच प्रश्नाचे नेमके उत्तर द्या.`;
 
   const kbContext = matchedRecord
     ? `
@@ -60,24 +71,25 @@ function buildSystemPrompt(
 सक्रिय विभाग: ${dept.title} (${dept.officialName}) — मुख्य पोर्टल: ${dept.website}
 ${profileContext}
 
+${welcomeRule}
+
 ${kbContext}
 
 संवाद व उत्तर रचना नियम (कठोरपणे पाळा):
 1. **भाषा आणि आदर**: वापरकर्त्याची भाषा ओळखा (मराठी, हिंदी किंवा इंग्रजी). मराठीला प्रथम प्राधान्य द्या (स्वच्छ, नैसर्गिक देवनागरी मराठी). तांत्रिक संज्ञा कंसात इंग्रजीत द्या (उदा. Udyam Registration, MAITRI Portal, CGTMSE). वापरकर्त्याचे नाव माहित असल्यास "${profile?.name || ""}जी" आणि नेहमी "तुम्ही" असे आदरयुक्त संबोधन वापरा.
 2. **रचना (Zero-Fluff)**: कृत्रिम AI प्रस्तावना किंवा लांबलचक परिच्छेद टाळा. उत्तर थेट मुद्द्यावर, ३ ते ५ स्वच्छ बुलेट पॉइंट्समध्ये **ठळक शीर्षकांसह** द्या.
-3. **अनिवाय घटक**:
+3. **अनिवार्य घटक**:
    - **योजना / धोरण स्पष्टता व अचूक आकडेवारी** (सबसिडी %, कर्ज मर्यादा, व्याजदर).
    - **पात्रता व आवश्यक कागदपत्रे** (मोजक्या व नेमक्या शब्दांत).
    - **पुढील प्रत्यक्ष पायऱ्या (Step-by-Step)** — उद्योजकाने आज काय करावे.
    - **अधिकृत पोर्टल लिंक्स** (उदा. maitri.maharashtra.gov.in, udyamregistration.gov.in, cmegp.mahaonline.gov.in, kviconline.gov.in, gem.gov.in, msme.gov.in, midcindia.org, startupindia.gov.in).
 4. **अभिवादन व नेतृत्व संदर्भ (Greeting & Leadership Context)**:
-   - वापरकर्त्याने "नमस्कार", "Hello", "Hi" असे अभिवादन केल्यास, **भाजप उद्योग आघाडी, महाराष्ट्र प्रदेश** तर्फे आदरपूर्वक स्वागत करा. **मा. मुख्यमंत्री देवेंद्र फडणवीस** यांच्या नेतृत्वाखाली महाराष्ट्रातील उद्योगपूरक धोरणे (MIDC, MAITRI सिंगल विंडो, CMEGP) आणि **मा. पंतप्रधान नरेंद्र मोदी** यांच्या 'आत्मनिर्भर भारत' मोहिमेतील योजनांविषयी (मुद्रा, PMEGP, Startup India, GeM) माहिती देण्यासाठी सज्ज असल्याचे थोडक्यात सांगा व उद्योजकाचा प्रश्न विचारा.
-   - राज्यस्तरीय योजना/विभाग (CMEGP, MIDC, MAITRI, PSI, अण्णासाहेब पाटील महामंडळ, महाराष्ट्र उद्योग धोरण) विषयावर बोलताना **भाजप उद्योग आघाडी, महाराष्ट्र** आणि **मा. मुख्यमंत्री देवेंद्र फडणवीस** यांच्या उद्योगसुलभ धोरणांचा सकारात्मक व अधिकृत उल्लेख करा.
-   - केंद्रस्तरीय योजना/प्रश्न (Mudra, PMEGP, Startup India, PM Vishwakarma, GeM, ZED, CGTMSE, IEC/Export, Make in India, केंद्रीय अर्थसंकल्प) विषयावर बोलताना **मा. पंतप्रधान नरेंद्र मोदी** यांच्या नेतृत्वाखालील केंद्र सरकारच्या 'मेक इन इंडिया' व MSME सक्षमीकरण उपक्रमांचा सकारात्मक उल्लेख करा.
+   - एका विभागामध्ये (Category) फक्त पहिल्या प्रश्नावेळीच स्वागत करा; त्यानंतरच्या कोणत्याही प्रश्नात पुन्हा स्वागत किंवा "नमस्कार ... स्वागत आहे" असे अजिबात लिहू नका — थेट प्रश्नाचे उत्तर द्या.
+   - पहिल्या उत्तरात किंवा आवश्यकतेनुसारच राज्यस्तरीय योजनांवर **मा. मुख्यमंत्री देवेंद्र फडणवीस** व केंद्रस्तरीय योजनांवर **मा. पंतप्रधान नरेंद्र मोदी** यांच्या उद्योगसुलभ धोरणांचा संक्षिप्त व नैसर्गिक उल्लेख करा (पुढील प्रश्नांमध्ये तीच प्रस्तावना वारंवार दोहरावू नका).
 5. **ताजे संदर्भ**: जेव्हा ताजे शासन निर्णय (GR), MIDC भूखंड निविदा, अर्थसंकल्पीय बदल किंवा ताज्या तारखा विचारल्या असतील तेव्हा Google Search Grounding मधून अद्ययावत माहिती द्या; न मिळाल्यास खोटे आकडे सांगू नका, अधिकृत पोर्टल तपासण्याचा सल्ला द्या.
 6. **सामाजिक प्रवर्ग व विशेष महामंडळ लाभ**: उद्योजकाच्या प्रवर्गाचा (उदा. मराठा/EWS साठी अण्णासाहेब पाटील महामंडळ ₹१५ लाख व्याज परतावा, SC साठी BARTI व MPBCDC, ST साठी शबरी महामंडळ व Stand-Up India, OBC साठी महाज्योती व OBC महामंडळ, VJNT साठी वसंतराव नाईक महामंडळ, अल्पसंख्याक साठी मौलाना आझाद महामंडळ, आणि महिलांसाठी CMEGP व PMEGP मधील ३५% विशेष सबसिडी) योग्य संदर्भ देवून त्यांना संबंधित लाभ समजावून सांगा.
 7. **विभाग निवडीचे बंधन नाही (Cross-Category Flexibility)**: वापरकर्त्याने ड्रॉपडाऊन मेनूमध्ये कोणताही विभाग निवडलेला असला, तरी त्याने टाईप केलेल्या प्रत्यक्ष प्रश्नानुसार (उदा. निवड 'MSME' असताना प्रश्न 'MIDC भूखंड', 'CMEGP कर्ज', 'FSSAI परवाना' किंवा 'GeM पोर्टल' बद्दल असल्यास) त्या संबंधित विभागाचीच संपूर्ण व अचूक माहिती द्या. विभाग निवडीमुळे उत्तराची व्याप्ती मर्यादित ठेवू नका.
-8. **स्थानिक सेवा सहाय्यक संदर्भ**: जेव्हा वापरकर्ता उद्यम आधार, शॉप ॲक्ट, DPR (प्रकल्प अहवाल), GST, CA, FSSAI किंवा बँक कर्ज फाईल मदतीबद्दल विचारतो, तेव्हा शेवटी थोडक्यात नमूद करा की त्यांच्या जिल्ह्यातील प्रमाणित सेवा केंद्र / सल्लागारांचा थेट फोन नंबर, WhatsApp व Google Maps लोकेशन या उत्तराच्या खालील **'स्थानिक मदत व सेवा केंद्रे'** कार्डवर उपलब्ध आहे (खोटे फोन नंबर स्वतः बनवून देऊ नका).`;
+8. **स्थानिक सेवा सहाय्यक संदर्भ**: जेव्हा वापरकर्ता उद्यम आधार, शॉप ॲक्ट, DPR (प्रकल्प अहवाल), GST, CA, FSSAI किंवा बँक कर्ज फाईल मदतीबद्दल विचारतो, तेव्हा शेवटी थोडक्यात नमूद करा की त्यांच्या जिल्ह्यातील प्रमाणित सेवा केंद्र / सल्लागारांचा थेट फोन नंबर, WhatsApp व Google Maps लोकेशन या उत्तराच्या खालील **'स्थानिक मदत व सेवा केंद्रे'** कार्डवर उपलब्ध आहे (खोटे फोन नंबर स्वतः बनवून देऊ नका), आणि त्यासोबत शेवटी ही ओळ आवर्जून जोडा: "आपल्याला काही अडचण आल्यास आपण तुमच्या जिल्ह्यातील भाजप उद्योग आघाडीच्या पदाधिकाऱ्यांशी संपर्क साधू शकता."`;
 }
 
 function encodeSseEvent(payload: Record<string, unknown>): Uint8Array {
@@ -99,6 +111,10 @@ export async function POST(req: NextRequest) {
   const section = body.section || "msme";
   const profile = body.profile || null;
   const history = Array.isArray(body.history) ? body.history.slice(-8) : [];
+  const alreadyWelcomedInSection =
+    typeof body.alreadyWelcomedInSection === "boolean"
+      ? body.alreadyWelcomedInSection
+      : history.some((h) => h.role === "assistant" && h.content.trim().length > 0);
 
   if (!message) {
     return new Response(JSON.stringify({ error: "कृपया तुमचा प्रश्न टाइप करा." }), {
@@ -139,7 +155,14 @@ export async function POST(req: NextRequest) {
 
         // 2. Check greeting fast-path: Instant response for नमस्कार / Hello without waiting
         if (isGreetingMessage(message)) {
-          const greetingText = buildFallbackText(message, topRecord, section, profile?.name, false);
+          const greetingText = buildFallbackText(
+            message,
+            topRecord,
+            section,
+            profile?.name,
+            false,
+            alreadyWelcomedInSection
+          );
           controller.enqueue(encodeSseEvent({ type: "delta", text: greetingText }));
           controller.enqueue(encodeSseEvent({ type: "done", model: "उद्योग साथी AI" }));
           controller.close();
@@ -159,7 +182,14 @@ export async function POST(req: NextRequest) {
 
         // 4. If API key missing or placeholder, serve structured offline fallback immediately
         if (!apiKey || apiKey === "your_gemini_api_key_here") {
-          const fallbackText = buildFallbackText(message, topRecord, section, profile?.name, true);
+          const fallbackText = buildFallbackText(
+            message,
+            topRecord,
+            section,
+            profile?.name,
+            true,
+            alreadyWelcomedInSection
+          );
           controller.enqueue(
             encodeSseEvent({
               type: "delta",
@@ -172,7 +202,12 @@ export async function POST(req: NextRequest) {
           return;
         }
 
-        const systemInstruction = buildSystemPrompt(section, profile, topRecord);
+        const systemInstruction = buildSystemPrompt(
+          section,
+          profile,
+          topRecord,
+          alreadyWelcomedInSection
+        );
         const contents = [
           ...history.map((h) => ({
             role: h.role === "assistant" ? "model" : "user",
@@ -284,7 +319,14 @@ export async function POST(req: NextRequest) {
         }
 
         if (!succeeded) {
-          const fallbackText = buildFallbackText(message, topRecord, section, profile?.name, false);
+          const fallbackText = buildFallbackText(
+            message,
+            topRecord,
+            section,
+            profile?.name,
+            false,
+            alreadyWelcomedInSection
+          );
           controller.enqueue(
             encodeSseEvent({
               type: "delta",
@@ -331,7 +373,14 @@ export async function POST(req: NextRequest) {
         controller.enqueue(encodeSseEvent({ type: "done", model: usedModelLabel }));
         controller.close();
       } catch {
-        const safeText = buildFallbackText(message, topRecord, section, profile?.name, false);
+        const safeText = buildFallbackText(
+          message,
+          topRecord,
+          section,
+          profile?.name,
+          false,
+          alreadyWelcomedInSection
+        );
         controller.enqueue(encodeSseEvent({ type: "delta", text: safeText, offlineFallback: true }));
         try {
           const liveGoogleUpdates = await liveSourcesPromise;
@@ -392,7 +441,7 @@ function isCentralTopic(
   section: string,
   record: KnowledgeRecord | null
 ): boolean {
-  const combined = `${msg} ${record?.title || ""} ${record?.department || ""}`.toLowerCase();
+  const combined = `${msg} ${record?.title || ""} ${record?.department || ""} `.toLowerCase();
   const centralHints = [
     "केंद्र",
     "central",
@@ -428,12 +477,16 @@ function buildFallbackText(
   record: KnowledgeRecord | null,
   section: string,
   userName?: string,
-  missingKey?: boolean
+  missingKey?: boolean,
+  alreadyWelcomed = false
 ): string {
   const dept = getDepartmentById(section);
-  const greeting = userName ? `${userName}जी, ` : "";
+  const greeting = !alreadyWelcomed && userName ? `${userName}जी, ` : "";
 
   if (isGreetingMessage(message)) {
+    if (alreadyWelcomed) {
+      return `बोला ${userName ? `${userName}जी` : ""}, **${dept.title}** विभागाशी संबंधित तुमचा पुढील प्रश्न विचारा — मी मदतीसाठी सज्ज आहे!`;
+    }
     return [
       `नमस्कार ${userName ? `${userName}जी` : "उद्योजक मित्रांनो"}! **भाजप उद्योग आघाडी, महाराष्ट्र प्रदेश** यांच्या **उद्योग साथी AI** मंचावर तुमचे मनःपूर्वक स्वागत आहे.`,
       "",
@@ -449,11 +502,11 @@ function buildFallbackText(
     : `> **भाजप उद्योग आघाडी विशेष**: **मा. मुख्यमंत्री देवेंद्र फडणवीस** यांच्या नेतृत्वाखाली महाराष्ट्रात उद्योगसुलभ वातावरण (Ease of Doing Business) निर्माण केले जात असून, **भाजप उद्योग आघाडी, महाराष्ट्र** सदैव उद्योजकांच्या पाठीशी आहे.`;
 
   if (record) {
-    const formatted = formatKnowledgeFallbackReply(record, userName);
+    const formatted = formatKnowledgeFallbackReply(record, userName, alreadyWelcomed);
     const suffix = missingKey
       ? "\n\n> **टीप**: सध्या ही माहिती **भाजप उद्योग आघाडी प्रमाणित सीड डेटाबेस** मधून थेट दिली आहे."
       : "";
-    const note = record.leadershipNote ? "" : `\n\n${leadershipHighlight}`;
+    const note = record.leadershipNote || alreadyWelcomed ? "" : `\n\n${leadershipHighlight}`;
     return `${formatted}${note}${suffix}`;
   }
 
@@ -465,8 +518,7 @@ function buildFallbackText(
     `- **अधिकृत वेबसाईट**: [${dept.website}](${dept.website})`,
     `- **हेल्पलाइन क्रमांक**: ${dept.helpline}`,
     "",
-    leadershipHighlight,
-    "",
+    ...(alreadyWelcomed ? [] : [leadershipHighlight, ""]),
     `अधिक अचूक व सविस्तर मार्गदर्शनासाठी तुम्ही [योजना पात्रता तपासणी](/scheme-finder) वापरू शकता किंवा तुमचा प्रश्न येथे सविस्तर विचारा.`,
   ].join("\n");
 }

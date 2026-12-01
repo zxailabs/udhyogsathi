@@ -30,7 +30,10 @@ import { ProfileModal } from "@/components/ProfileModal";
 import { VoiceButton } from "@/components/VoiceButton";
 import { DEPARTMENTS, getDepartmentById } from "@/data/departments";
 import { fetchServicePartnersFromFirestore } from "@/lib/firestore-service";
-import { detectRequestedServices } from "@/lib/local-help";
+import {
+  detectRequestedServices,
+  isPureGreetingText,
+} from "@/lib/local-help";
 import {
   PARTICLES_STORAGE_KEY,
   loadAllServicePartners,
@@ -43,6 +46,7 @@ import {
   GroundingSource,
   LocalServicePartner,
   SectionId,
+  ServiceCategory,
   VerifiedSourceMeta,
 } from "@/types";
 
@@ -112,6 +116,12 @@ export default function ChatPage() {
       const sectionToUse = overrideSection || selectedSection;
       const profileToUse = overrideProfile !== undefined ? overrideProfile : profile;
       const detectedServices = detectRequestedServices(text, sectionToUse);
+      const alreadyWelcomedInSection = messages.some(
+        (m) =>
+          m.role === "assistant" &&
+          (m.section || "msme") === sectionToUse &&
+          m.content.trim().length > 0
+      );
 
       setDossierExpanded(false);
 
@@ -120,6 +130,7 @@ export default function ChatPage() {
         role: "user",
         content: text,
         createdAt: new Date().toISOString(),
+        section: sectionToUse,
       };
 
       const assistantId = `a-${Date.now() + 1}`;
@@ -128,6 +139,7 @@ export default function ChatPage() {
         role: "assistant",
         content: "",
         createdAt: new Date().toISOString(),
+        section: sectionToUse,
         detectedServices:
           detectedServices.length > 0 ? detectedServices : undefined,
       };
@@ -150,6 +162,7 @@ export default function ChatPage() {
             section: sectionToUse,
             history: historyPayload,
             profile: profileToUse,
+            alreadyWelcomedInSection,
           }),
         });
 
@@ -637,12 +650,33 @@ export default function ChatPage() {
 
               {/* Chat Messages */}
               <div className="space-y-4 pb-4">
-                {messages.map((msg) => (
-                  <div
-                    key={msg.id}
-                    className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"
-                      } animate-msgIn`}
-                  >
+                {messages.map((msg, idx) => {
+                  const prevUserMsg = idx > 0 ? messages[idx - 1] : null;
+                  const userWasGreeting =
+                    prevUserMsg?.role === "user" &&
+                    isPureGreetingText(prevUserMsg.content);
+                  const isActiveStreamingMsg =
+                    isStreaming && idx === messages.length - 1;
+                  const replyDetected =
+                    msg.role === "assistant" &&
+                    msg.content &&
+                    !userWasGreeting &&
+                    !isActiveStreamingMsg
+                      ? detectRequestedServices(
+                          msg.content,
+                          msg.section || selectedSection
+                        )
+                      : [];
+                  const effectiveServices: ServiceCategory[] = Array.from(
+                    new Set([...(msg.detectedServices || []), ...replyDetected])
+                  );
+
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"
+                        } animate-msgIn`}
+                    >
                     {msg.role === "user" ? (
                       <div className="max-w-[85%] sm:max-w-[75%] rounded-2xl rounded-br-sm px-4 py-3 bg-gradient-to-br from-[#FF6B00]/25 to-[#f59e0b]/15 border border-[#FF6B00]/40 text-sm text-white shadow-lg">
                         {msg.content}
@@ -714,16 +748,14 @@ export default function ChatPage() {
                         )}
 
                         {/* Hybrid Local Help Card (District Verified Partners + Google Maps Fallback) */}
-                        {msg.content &&
-                          msg.detectedServices &&
-                          msg.detectedServices.length > 0 && (
-                            <LocalHelpCard
-                              partners={servicePartners}
-                              userDistrict={profile?.district}
-                              userName={profile?.name}
-                              detectedServices={msg.detectedServices}
-                            />
-                          )}
+                        {msg.content && effectiveServices.length > 0 && (
+                          <LocalHelpCard
+                            partners={servicePartners}
+                            userDistrict={profile?.district}
+                            userName={profile?.name}
+                            detectedServices={effectiveServices}
+                          />
+                        )}
 
                         {/* Message Action Bar (Copy) */}
                         {msg.content && (
@@ -750,7 +782,8 @@ export default function ChatPage() {
                       </div>
                     )}
                   </div>
-                ))}
+                  );
+                })}
                 <div ref={messagesEndRef} />
               </div>
             </div>

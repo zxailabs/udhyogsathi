@@ -20,12 +20,15 @@ export const SERVICE_CATEGORIES: ServiceCategoryInfo[] = [
       "udyam",
       "उद्यम",
       "उद्योग आधार",
+      "उद्योग नोंदणी",
       "udyog aadhar",
       "udyog aadhaar",
       "msme registration",
       "msme नोंदणी",
       "एमएसएमई नोंदणी",
       "उद्यम आधार",
+      "उद्यम नोंदणी",
+      "udyamregistration",
     ],
     mapsQuery: "Maha e Seva Kendra CSC Center Udyam MSME Registration",
     colorClass: "bg-orange-500/15 text-orange-300 border-orange-500/35",
@@ -42,10 +45,13 @@ export const SERVICE_CATEGORIES: ServiceCategoryInfo[] = [
       "शॉपअॅक्ट",
       "शॉप अक्ट",
       "शॉप अॅक्ट",
+      "शॉपॲक्ट",
       "gumasta",
       "गुमास्ता",
       "दुकान परवाना",
       "दुकान नोंदणी",
+      "व्यापार परवाना",
+      "trade license",
       "aaple sarkar",
     ],
     mapsQuery: "Shop Act Gumasta License Consultant Maha e Seva Kendra",
@@ -189,27 +195,62 @@ export function getDistrictMarathiName(district?: string): string {
   return district.split("(")[0].trim();
 }
 
+export function isPureGreetingText(text: string): boolean {
+  const cleaned = text
+    .toLowerCase()
+    .replace(/[!.,?।🙏]/g, "")
+    .trim();
+  const greetings = [
+    "नमस्कार",
+    "नमस्ते",
+    "हॅलो",
+    "हाय",
+    "सुप्रभात",
+    "शुभ सकाळ",
+    "शुभ संध्या",
+    "जय महाराष्ट्र",
+    "namaskar",
+    "namaste",
+    "hello",
+    "hi",
+    "hey",
+    "hii",
+    "good morning",
+    "good evening",
+  ];
+  return greetings.some((g) => cleaned === g || cleaned.startsWith(`${g} `));
+}
+
 /**
- * Detects which local services a user query relates to.
- * Returns empty array if the message is a general greeting / unrelated query.
+ * Detects which local services a user query or AI reply relates to.
+ * Returns empty array if the message is a pure greeting.
  */
 export function detectRequestedServices(
   queryText: string,
   section?: SectionId
 ): ServiceCategory[] {
-  const normalized = ` ${queryText.toLowerCase()} `;
+  if (!queryText.trim() || isPureGreetingText(queryText)) {
+    return [];
+  }
+
+  // Normalize Devanagari vowel sign variations (ॲ/अॅ -> ॲ)
+  const normalized = ` ${queryText
+    .toLowerCase()
+    .replace(/अॅ/g, "ॲ")
+    .replace(/ऑ/g, "ॉ")} `;
   const matched: ServiceCategory[] = [];
 
   for (const cat of SERVICE_CATEGORIES) {
-    const hit = cat.keywords.some((kw) =>
-      normalized.includes(kw.toLowerCase())
-    );
+    const hit = cat.keywords.some((kw) => {
+      const kwNorm = kw.toLowerCase().replace(/अॅ/g, "ॲ");
+      return normalized.includes(kwNorm);
+    });
     if (hit) {
       matched.push(cat.id);
     }
   }
 
-  // Generic help / agent / consultant request detection
+  // Generic business setup, registration, documentation or consultant request detection
   const genericHelpKeywords = [
     "कोण करून देईल",
     "सल्लागार",
@@ -218,6 +259,7 @@ export function detectRequestedServices(
     "कुठे काढायचे",
     "कुठे करायचे",
     "मदत हवी",
+    "मदत पाहिजे",
     "नंबर",
     "संपर्क",
     "consultant",
@@ -228,22 +270,37 @@ export function detectRequestedServices(
     "करायचे",
     "नोंदणी",
     "अर्ज",
+    "कागदपत्रे",
+    "कागदपत्र",
+    "डॉक्युमेंट",
+    "document",
+    "परवाना",
+    "लायसन्स",
+    "license",
+    "दुकान",
+    "व्यवसाय सुरू",
+    "व्यवसाय सुरु",
+    "उद्योग सुरू",
+    "उद्योग सुरु",
+    "बिझनेस सुरू",
+    "बिझनेस सुरु",
+    "स्थानिक मदत व सेवा केंद्रे",
     "registration",
     "apply",
   ];
 
   if (matched.length === 0) {
     const hasGenericHelp = genericHelpKeywords.some((kw) =>
-      normalized.includes(kw.toLowerCase())
+      normalized.includes(kw.toLowerCase().replace(/अॅ/g, "ॲ"))
     );
-    if (hasGenericHelp && section) {
-      if (section === "msme") matched.push("udyam", "shop_act");
-      else if (section === "loans") matched.push("dpr", "loan_file");
+    if (hasGenericHelp) {
+      if (section === "loans") matched.push("dpr", "loan_file");
       else if (section === "licenses") matched.push("shop_act", "fssai_license");
       else if (section === "midc") matched.push("midc_maitri");
       else if (section === "mahila_yuva") matched.push("loan_file", "udyam");
       else if (section === "startup") matched.push("gst_ca", "dpr");
       else if (section === "export") matched.push("fssai_license", "udyam");
+      else matched.push("udyam", "shop_act", "dpr");
     }
   }
 

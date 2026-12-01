@@ -114,6 +114,7 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   createdAt: string;
+  section?: SectionId;
   verifiedSource?: VerifiedSourceMeta | null;
   groundingSources?: GroundingSource[];
   modelUsed?: string;

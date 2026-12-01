@@ -93,15 +93,20 @@ export function searchKnowledgeBase(
  */
 export function formatKnowledgeFallbackReply(
   record: KnowledgeRecord,
-  userName?: string
+  userName?: string,
+  alreadyWelcomed = false
 ): string {
-  const greeting = userName ? `${userName}जी, ` : "";
+  const greeting = !alreadyWelcomed && userName ? `${userName}जी, ` : "";
   const eligibilityBullets = record.eligibility.map((e) => `  - ${e}`).join("\n");
   const documentBullets = record.documents.map((d) => `  - ${d}`).join("\n");
   const stepBullets = record.steps.map((s, idx) => `  ${idx + 1}. ${s}`).join("\n");
 
+  const introLine = alreadyWelcomed
+    ? `**${record.title}** या अधिकृत योजनेची प्रमाणित माहिती खालीलप्रमाणे आहे:`
+    : `${greeting}तुमच्या प्रश्नासंबंधी **${record.title}** या अधिकृत योजनेची प्रमाणित माहिती खालीलप्रमाणे आहे:`;
+
   const lines = [
-    `${greeting}तुमच्या प्रश्नासंबंधी **${record.title}** या अधिकृत योजनेची प्रमाणित माहिती खालीलप्रमाणे आहे:`,
+    introLine,
     "",
     `- **योजना व प्रमुख लाभ**: ${record.summary} ${record.benefits}`,
     `- **पात्रता निकष**:\n${eligibilityBullets}`,

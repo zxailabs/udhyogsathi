@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   BadgeCheck,
@@ -41,6 +41,12 @@ export function LocalHelpCard({
   const [selectedDistrict, setSelectedDistrict] = useState<string>(
     userDistrict || MAHARASHTRA_DISTRICTS[25] // पुणे default
   );
+
+  useEffect(() => {
+    if (userDistrict) {
+      setSelectedDistrict(userDistrict);
+    }
+  }, [userDistrict]);
 
   const primaryService = detectedServices[0];
   const primaryServiceMeta = primaryService
